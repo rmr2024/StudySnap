@@ -1,0 +1,118 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: StudySnap - turn lecture notes into summaries, flashcards and quizzes with Amazon Bedrock
+
+Parameters:
+  ModelId:
+    Type: String
+    Default: amazon.nova-lite-v1:0
+    Description: Bedrock model ID (any model that supports the Converse API)
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 60
+    MemorySize: 512
+    Architectures: [arm64]
+
+Resources:
+  # ---------- Storage ----------
+  DecksTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: deckId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: deckId
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  # ---------- API ----------
+  StudyApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST, OPTIONS]
+        AllowHeaders: [content-type]
+
+  GenerateFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Handler: app.generate_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DecksTable
+          MODEL_ID: !Ref ModelId
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DecksTable
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:Converse]
+              Resource: "*"
+      Events:
+        Generate:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref StudyApi
+            Path: /decks
+            Method: POST
+
+  GetDeckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Handler: app.get_deck_handler
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref DecksTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DecksTable
+      Events:
+        GetDeck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref StudyApi
+            Path: /decks/{deckId}
+            Method: GET
+
+  # ---------- Frontend hosting ----------
+  FrontendBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      WebsiteConfiguration:
+        IndexDocument: index.html
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: false
+        BlockPublicPolicy: false
+        IgnorePublicAcls: false
+        RestrictPublicBuckets: false
+
+  FrontendBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref FrontendBucket
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: "*"
+            Action: s3:GetObject
+            Resource: !Sub "${FrontendBucket.Arn}/*"
+
+Outputs:
+  ApiUrl:
+    Description: Base URL of the StudySnap API
+    Value: !Sub "https://${StudyApi}.execute-api.${AWS::Region}.amazonaws.com"
+  FrontendBucketName:
+    Description: Upload frontend/ here
+    Value: !Ref FrontendBucket
+  WebsiteUrl:
+    Description: Public URL of the app
+    Value: !GetAtt FrontendBucket.WebsiteURL
