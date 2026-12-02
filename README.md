@@ -2,7 +2,7 @@
 
 
 
-Uploading StudySnap-overview.mp4…
+https://github.com/user-attachments/assets/fb696db0-ca8f-4bd9-8688-c832c05a7f72
 
 
 StudySnap turns lecture notes into a study deck: a summary, flashcards and a multiple-choice quiz. It is a fully serverless application on AWS, with Amazon Bedrock generating the study material.
